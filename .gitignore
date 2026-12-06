@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+*.csv
+*.tar.gz
+result-*.csv
+speed-*.csv
+candidates-*.txt

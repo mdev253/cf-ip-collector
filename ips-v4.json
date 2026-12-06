@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "ip_version": "ipv4",
+  "generated_at": null,
+  "source": "XIU2/CloudflareSpeedTest",
+  "source_repository": "https://github.com/XIU2/CloudflareSpeedTest",
+  "total": 0,
+  "download_speed_note": "Initial placeholder; populated by the first successful workflow run.",
+  "results": []
+}
