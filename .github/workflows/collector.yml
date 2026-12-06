@@ -26,17 +26,33 @@ jobs:
         with:
           python-version: "3.x"
 
-      - name: Download CloudflareSpeedTest
+      - name: Download and locate CloudflareSpeedTest
         shell: bash
         run: |
           set -euo pipefail
           curl -fL --retry 3 \
             https://github.com/XIU2/CloudflareSpeedTest/releases/latest/download/cfst_linux_amd64.tar.gz \
             -o /tmp/cfst.tar.gz
+
           mkdir -p /tmp/cfst
           tar -xzf /tmp/cfst.tar.gz -C /tmp/cfst
-          test -x /tmp/cfst/cfst || chmod +x /tmp/cfst/cfst
-          /tmp/cfst/cfst -h >/dev/null
+
+          echo "Extracted archive contents:"
+          find /tmp/cfst -maxdepth 4 -type f -printf '%p\n' | sort
+
+          CFST_BIN="$(find /tmp/cfst -type f \
+            \( -iname 'cfst' -o -iname 'CloudflareST' -o -iname 'CloudflareST_linux_amd64' \) \
+            -print -quit)"
+
+          if [ -z "$CFST_BIN" ]; then
+            echo "::error::Could not find the CloudflareSpeedTest executable in the downloaded archive."
+            exit 1
+          fi
+
+          chmod +x "$CFST_BIN"
+          "$CFST_BIN" -h >/dev/null
+          echo "CFST_BIN=$CFST_BIN" >> "$GITHUB_ENV"
+          echo "Using executable: $CFST_BIN"
 
       - name: Download upstream IP range lists
         shell: bash
@@ -55,7 +71,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          /tmp/cfst/cfst \
+          "$CFST_BIN" \
             -f /tmp/ip-v4.txt \
             -o /tmp/result-v4.csv \
             -dd -p 0 -n 100 -t 3 -tlr 1.0
@@ -70,7 +86,7 @@ jobs:
             --output /tmp/candidates-v4.txt \
             --limit 10
           if [ -s /tmp/candidates-v4.txt ]; then
-            /tmp/cfst/cfst \
+            "$CFST_BIN" \
               -f /tmp/candidates-v4.txt \
               -o /tmp/speed-v4.csv \
               -p 0 -n 50 -t 3 -dn 10 -dt 5
@@ -92,7 +108,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          /tmp/cfst/cfst \
+          "$CFST_BIN" \
             -f /tmp/ip-v6.txt \
             -o /tmp/result-v6.csv \
             -dd -p 0 -n 60 -t 3 -tlr 1.0
@@ -109,7 +125,7 @@ jobs:
             --output /tmp/candidates-v6.txt \
             --limit 10
           if [ -s /tmp/candidates-v6.txt ]; then
-            /tmp/cfst/cfst \
+            "$CFST_BIN" \
               -f /tmp/candidates-v6.txt \
               -o /tmp/speed-v6.csv \
               -p 0 -n 30 -t 3 -dn 10 -dt 5
