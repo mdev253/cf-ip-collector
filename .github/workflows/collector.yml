@@ -1,0 +1,142 @@
+name: Cloudflare IP Collector
+
+on:
+  schedule:
+    - cron: "17 0 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cf-ip-collector
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Download CloudflareSpeedTest
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 \
+            https://github.com/XIU2/CloudflareSpeedTest/releases/latest/download/cfst_linux_amd64.tar.gz \
+            -o /tmp/cfst.tar.gz
+          mkdir -p /tmp/cfst
+          tar -xzf /tmp/cfst.tar.gz -C /tmp/cfst
+          test -x /tmp/cfst/cfst || chmod +x /tmp/cfst/cfst
+          /tmp/cfst/cfst -h >/dev/null
+
+      - name: Download upstream IP range lists
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 \
+            https://raw.githubusercontent.com/XIU2/CloudflareSpeedTest/master/ip.txt \
+            -o /tmp/ip-v4.txt
+          curl -fL --retry 3 \
+            https://raw.githubusercontent.com/XIU2/CloudflareSpeedTest/master/ipv6.txt \
+            -o /tmp/ip-v6.txt
+          test -s /tmp/ip-v4.txt
+          test -s /tmp/ip-v6.txt
+
+      - name: Scan IPv4 candidates
+        shell: bash
+        run: |
+          set -euo pipefail
+          /tmp/cfst/cfst \
+            -f /tmp/ip-v4.txt \
+            -o /tmp/result-v4.csv \
+            -dd -p 0 -n 100 -t 3 -tlr 1.0
+          test -s /tmp/result-v4.csv
+
+      - name: Measure download speed for top IPv4 candidates
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/prepare_speedtest.py \
+            --input /tmp/result-v4.csv \
+            --output /tmp/candidates-v4.txt \
+            --limit 10
+          if [ -s /tmp/candidates-v4.txt ]; then
+            /tmp/cfst/cfst \
+              -f /tmp/candidates-v4.txt \
+              -o /tmp/speed-v4.csv \
+              -p 0 -n 50 -t 3 -dn 10 -dt 5
+          fi
+
+      - name: Convert IPv4 results to JSON
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(--input /tmp/result-v4.csv --output ips-v4.json --family ipv4)
+          if [ -s /tmp/speed-v4.csv ]; then
+            args+=(--speed-input /tmp/speed-v4.csv)
+          fi
+          python scripts/csv_to_json.py "${args[@]}"
+
+      - name: Scan IPv6 candidates
+        id: ipv6
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          /tmp/cfst/cfst \
+            -f /tmp/ip-v6.txt \
+            -o /tmp/result-v6.csv \
+            -dd -p 0 -n 60 -t 3 -tlr 1.0
+          test -s /tmp/result-v6.csv
+
+      - name: Measure download speed for top IPv6 candidates
+        if: steps.ipv6.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/prepare_speedtest.py \
+            --input /tmp/result-v6.csv \
+            --output /tmp/candidates-v6.txt \
+            --limit 10
+          if [ -s /tmp/candidates-v6.txt ]; then
+            /tmp/cfst/cfst \
+              -f /tmp/candidates-v6.txt \
+              -o /tmp/speed-v6.csv \
+              -p 0 -n 30 -t 3 -dn 10 -dt 5
+          fi
+
+      - name: Convert IPv6 results to JSON
+        if: steps.ipv6.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(--input /tmp/result-v6.csv --output ips-v6.json --family ipv6)
+          if [ -s /tmp/speed-v6.csv ]; then
+            args+=(--speed-input /tmp/speed-v6.csv)
+          fi
+          python scripts/csv_to_json.py "${args[@]}"
+
+      - name: Commit updated JSON files
+        shell: bash
+        run: |
+          set -euo pipefail
+          git add ips-v4.json ips-v6.json
+          if git diff --cached --quiet; then
+            echo "No JSON changes; nothing to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: update Cloudflare IP results"
+          git push
