@@ -60,19 +60,19 @@ jobs:
           set -euo pipefail
           curl -fL --retry 3 \
             https://raw.githubusercontent.com/XIU2/CloudflareSpeedTest/master/ip.txt \
-            -o /tmp/ip-v4.txt
+            -o ip.txt
           curl -fL --retry 3 \
             https://raw.githubusercontent.com/XIU2/CloudflareSpeedTest/master/ipv6.txt \
-            -o /tmp/ip-v6.txt
-          test -s /tmp/ip-v4.txt
-          test -s /tmp/ip-v6.txt
+            -o ipv6.txt
+          test -s ip.txt
+          test -s ipv6.txt
 
       - name: Scan IPv4 candidates
         shell: bash
         run: |
           set -euo pipefail
           "$CFST_BIN" \
-            -f /tmp/ip-v4.txt \
+            -f ip.txt \
             -o /tmp/result-v4.csv \
             -dd -p 0 -n 100 -t 3 -tlr 1.0
           test -s /tmp/result-v4.csv
@@ -109,7 +109,7 @@ jobs:
         run: |
           set -euo pipefail
           "$CFST_BIN" \
-            -f /tmp/ip-v6.txt \
+            -f ipv6.txt \
             -o /tmp/result-v6.csv \
             -dd -p 0 -n 60 -t 3 -tlr 1.0
           test -s /tmp/result-v6.csv
